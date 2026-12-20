@@ -193,9 +193,36 @@ end
 
 local DROPDOWN_ROW_H = 20
 
--- Drawings default to ZIndex 0 and otherwise rely on creation order. Popups (dropdown lists,
--- the colour picker) are set above the window explicitly so they always draw on top of it.
-local POPUP_ZINDEX = 10
+-- Layering. Matcha does NOT keep creation order between drawings that share a ZIndex, so every
+-- drawing gets an explicit layer: without this, tab buttons and controls can end up hidden
+-- behind the window background. Menu drawings use 1-9; ESP drawings from your own script at
+-- ZIndex 0 stay below the menu. Popups (dropdown lists, the colour picker) start at 100 so they
+-- always draw on top of the window. Each list follows the order of that element's drawings.
+local LAYERS = {
+    window = { 2, 2, 1, 2, 3, 3, 3, 3, 3, 3, 3, 2, 3 }, -- crust, border, base, navbar, title, 6 grip dots, scroll track, thumb
+    tab = { 3, 4, 5, 6 },                              -- backdrop, shadow, cursor, text
+    section = { 3, 4, 4, 6 },                          -- backdrop, crust, border, title
+    checkbox = { 6, 7, 8, 9 },                         -- outline, check, shadow, label
+    slider = { 6, 7, 8, 9, 9 },                        -- outline, fill, fill shadow, value, label
+    choice = { 7, 6, 9, 9, 9 },                        -- outline, fill, values, arrow, label
+    colorpicker = { 7, 6, 8, 9 },                      -- outline, fill, shadow, label
+    button = { 7, 6, 9 },                              -- outline, fill, text
+    key = { 9, 7, 6, 9 },                              -- label, outline, fill, text
+    label = { 9 },                                     -- text
+}
+local POPUP_ZINDEX = 100        -- popup background
+local POPUP_FRAME_ZINDEX = 101  -- popup strokes, title bar, hover row, scroll track
+local POPUP_TOP_ZINDEX = 103    -- popup text and scroll thumb
+local GRADIENT_ZINDEX = 110     -- colour picker gradients: 110 + segment index (stacked)
+local GRADIENT_SHADE_ZINDEX = 200 -- black value overlay on top of the saturation gradient
+local CURSOR_ZINDEX = 300       -- colour picker cursors
+
+-- sets drawings[i].ZIndex = layers[i] (or fallback where the list is shorter)
+local function applyLayers(drawings, layers, fallback)
+    for i, drawing in ipairs(drawings) do
+        drawing.ZIndex = (layers and layers[i]) or fallback or 0
+    end
+end
 
 local KEY_MODES = { Hold = true, Toggle = true, Always = true }
 local GENERIC_MODIFIERS = { shift = true, ctrl = true, alt = true }
@@ -526,6 +553,8 @@ function UILib.new(name, size)
     scrollThumb.Color = self._color_overlay
     table.insert(self._tree['_drawings'], scrollThumb)
 
+    applyLayers(self._tree['_drawings'], LAYERS.window, 3)
+
     return self
 end
 
@@ -650,9 +679,10 @@ function UILib:_SpawnDropdown(default, choices, multi, callback, anchorPos, widt
         end
     end
 
-    for _, drawing in ipairs(drawings) do
-        drawing.ZIndex = POPUP_ZINDEX
-    end
+    -- base, crust, border, hover row, scroll track, scroll thumb, then one text per row
+    applyLayers(drawings, {
+        POPUP_ZINDEX, POPUP_FRAME_ZINDEX, POPUP_FRAME_ZINDEX, POPUP_FRAME_ZINDEX, POPUP_FRAME_ZINDEX, POPUP_TOP_ZINDEX,
+    }, POPUP_TOP_ZINDEX)
 
     self._active_dropdown = dropdown
     self:_LayoutDropdown(dropdown)
@@ -757,9 +787,27 @@ function UILib:_SpawnColorpicker(default, colorLabel, callback, owner)
     -- fractions rather than screen positions, so moving or resizing the window can't shift them.
     local h, s, v = hsvFromRGB(default or {255, 255, 255})
 
-    for _, drawing in ipairs(drawings) do
-        drawing.ZIndex = POPUP_ZINDEX
+    -- frame: base, crust, border, title bar, label, preview
+    applyLayers(drawings, {
+        POPUP_ZINDEX, POPUP_FRAME_ZINDEX, POPUP_FRAME_ZINDEX, POPUP_FRAME_ZINDEX, POPUP_TOP_ZINDEX, POPUP_FRAME_ZINDEX,
+    })
+    -- gradients: each segment covers part of the one before it, so they stack upward.
+    -- Saturation (palette) and hue (slider) sit in different spots and share the same range;
+    -- the black value overlay goes above the whole palette.
+    local detail = self._gradient_detail
+    for i = 1, detail do
+        drawings[6 + i].ZIndex = GRADIENT_ZINDEX + i
+        drawings[6 + detail + i].ZIndex = GRADIENT_SHADE_ZINDEX
+        drawings[6 + detail * 2 + i].ZIndex = GRADIENT_ZINDEX + i
     end
+    -- cursors, in table order: base primary, crust primary, base secondary, crust secondary,
+    -- border secondary. Thick crust ring under the thin ring; square fill, then its two strokes.
+    local cursorOffset = 6 + detail * 3
+    drawings[cursorOffset + 1].ZIndex = CURSOR_ZINDEX + 1
+    drawings[cursorOffset + 2].ZIndex = CURSOR_ZINDEX
+    drawings[cursorOffset + 3].ZIndex = CURSOR_ZINDEX
+    drawings[cursorOffset + 4].ZIndex = CURSOR_ZINDEX + 2
+    drawings[cursorOffset + 5].ZIndex = CURSOR_ZINDEX + 1
 
     self._active_colorpicker = {
         ['callback'] = callback,
@@ -858,10 +906,13 @@ function UILib:Tab(name)
     text.Outline = true
     text.Text = displayName
 
+    local tabDrawings = { backdrop, shadow, cursor, text }
+    applyLayers(tabDrawings, LAYERS.tab, 6)
+
     table.insert(self._tree['_tabs'], {
         ['name'] = name,
         ['_sections'] = {},
-        ['_drawings'] = { backdrop, shadow, cursor, text }
+        ['_drawings'] = tabDrawings
     })
 
     if self._active_tab == nil then
@@ -901,11 +952,14 @@ function UILib:Section(tabName, name, fullWidth)
             title.Outline = true
             title.Color = self._color_text
 
+            local sectionDrawings = { base, crust, border, title }
+            applyLayers(sectionDrawings, LAYERS.section, 6)
+
             local section = {
                 ['name'] = name,
                 ['fullWidth'] = fullWidth == true,
                 ['_items'] = {},
-                ['_drawings'] = { base, crust, border, title }
+                ['_drawings'] = sectionDrawings
             }
 
             table.insert(tab._sections, section)
@@ -916,6 +970,7 @@ function UILib:Section(tabName, name, fullWidth)
 end
 
 function UILib:_AddToSection(tabName, sectionName, itemType, value, callback, drawings, meta)
+    applyLayers(drawings, LAYERS[itemType], 9)
     for _, tab in pairs(self._tree._tabs) do
         if tab.name == tabName then
             for _, section in pairs(tab._sections) do
