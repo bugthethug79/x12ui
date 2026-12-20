@@ -195,20 +195,21 @@ local DROPDOWN_ROW_H = 20
 
 -- Layering. Matcha does NOT keep creation order between drawings that share a ZIndex, so every
 -- drawing gets an explicit layer: without this, tab buttons and controls can end up hidden
--- behind the window background. Menu drawings use 1-9; ESP drawings from your own script at
--- ZIndex 0 stay below the menu. Popups (dropdown lists, the colour picker) start at 100 so they
--- always draw on top of the window. Each list follows the order of that element's drawings.
+-- behind the window background. Menu drawings use 11-19, which leaves 0-10 free for your own
+-- script's drawings (ESP boxes, outlines, text) to stack in layers below the menu. Popups
+-- (dropdown lists, the colour picker) start at 100 so they always draw on top of the window.
+-- Each list follows the order of that element's drawings.
 local LAYERS = {
-    window = { 2, 2, 1, 2, 3, 3, 3, 3, 3, 3, 3, 2, 3 }, -- crust, border, base, navbar, title, 6 grip dots, scroll track, thumb
-    tab = { 3, 4, 5, 6 },                              -- backdrop, shadow, cursor, text
-    section = { 3, 4, 4, 6 },                          -- backdrop, crust, border, title
-    checkbox = { 6, 7, 8, 9 },                         -- outline, check, shadow, label
-    slider = { 6, 7, 8, 9, 9 },                        -- outline, fill, fill shadow, value, label
-    choice = { 7, 6, 9, 9, 9 },                        -- outline, fill, values, arrow, label
-    colorpicker = { 7, 6, 8, 9 },                      -- outline, fill, shadow, label
-    button = { 7, 6, 9 },                              -- outline, fill, text
-    key = { 9, 7, 6, 9 },                              -- label, outline, fill, text
-    label = { 9 },                                     -- text
+    window = { 12, 12, 11, 12, 13, 13, 13, 13, 13, 13, 13, 12, 13 }, -- crust, border, base, navbar, title, 6 grip dots, scroll track, thumb
+    tab = { 13, 14, 15, 16 },                                         -- backdrop, shadow, cursor, text
+    section = { 13, 14, 14, 16 },                                     -- backdrop, crust, border, title
+    checkbox = { 16, 17, 18, 19 },                                    -- outline, check, shadow, label
+    slider = { 16, 17, 18, 19, 19 },                                  -- outline, fill, fill shadow, value, label
+    choice = { 17, 16, 19, 19, 19 },                                  -- outline, fill, values, arrow, label
+    colorpicker = { 17, 16, 18, 19 },                                 -- outline, fill, shadow, label
+    button = { 17, 16, 19 },                                          -- outline, fill, text
+    key = { 19, 17, 16, 19 },                                         -- label, outline, fill, text
+    label = { 19 },                                                   -- text
 }
 local POPUP_ZINDEX = 100        -- popup background
 local POPUP_FRAME_ZINDEX = 101  -- popup strokes, title bar, hover row, scroll track
@@ -553,7 +554,7 @@ function UILib.new(name, size)
     scrollThumb.Color = self._color_overlay
     table.insert(self._tree['_drawings'], scrollThumb)
 
-    applyLayers(self._tree['_drawings'], LAYERS.window, 3)
+    applyLayers(self._tree['_drawings'], LAYERS.window, 13)
 
     return self
 end
@@ -907,7 +908,7 @@ function UILib:Tab(name)
     text.Text = displayName
 
     local tabDrawings = { backdrop, shadow, cursor, text }
-    applyLayers(tabDrawings, LAYERS.tab, 6)
+    applyLayers(tabDrawings, LAYERS.tab, 16)
 
     table.insert(self._tree['_tabs'], {
         ['name'] = name,
@@ -953,7 +954,7 @@ function UILib:Section(tabName, name, fullWidth)
             title.Color = self._color_text
 
             local sectionDrawings = { base, crust, border, title }
-            applyLayers(sectionDrawings, LAYERS.section, 6)
+            applyLayers(sectionDrawings, LAYERS.section, 16)
 
             local section = {
                 ['name'] = name,
@@ -970,7 +971,7 @@ function UILib:Section(tabName, name, fullWidth)
 end
 
 function UILib:_AddToSection(tabName, sectionName, itemType, value, callback, drawings, meta)
-    applyLayers(drawings, LAYERS[itemType], 9)
+    applyLayers(drawings, LAYERS[itemType], 19)
     for _, tab in pairs(self._tree._tabs) do
         if tab.name == tabName then
             for _, section in pairs(tab._sections) do
